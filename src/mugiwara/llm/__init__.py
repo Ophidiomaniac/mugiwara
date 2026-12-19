@@ -1,3 +1,17 @@
-from .client import LLMClient
+from .client import (
+    LLMClient,
+    LLMResponse,
+    LLMStreamChunk,
+    LLMError,
+    LLMConnectionError,
+    LLMServerError,
+)
 
-__all__ = ["LLMClient"]
+__all__ = [
+    "LLMClient",
+    "LLMResponse",
+    "LLMStreamChunk",
+    "LLMError",
+    "LLMConnectionError",
+    "LLMServerError",
+]
