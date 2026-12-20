@@ -1,0 +1,18 @@
+templates:
+  summarize_context:
+    description: Summarize information for another agent.
+    prompt: |
+      Summarize the following context:
+
+      {{context}}
+
+      Focus on important facts, decisions and constraints.
+
+  request_review:
+    description: Request an independent review.
+    prompt: |
+      Review the following work:
+
+      {{work}}
+
+      Identify problems, missing requirements and potential improvements.

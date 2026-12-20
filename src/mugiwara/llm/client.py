@@ -1,6 +1,4 @@
-
-from dataclasses import dataclass
-from typing import Any, Iterator
+from typing import Iterator
 
 from openai import (
     APIConnectionError,
@@ -9,53 +7,12 @@ from openai import (
     OpenAI,
 )
 
-
-# --------------------------------------------------
-# Response models
-# --------------------------------------------------
-
-@dataclass
-class LLMResponse:
-    """Complete response returned by the LLM."""
-
-    content: str
-    reasoning_content: str | None
-    finish_reason: str | None
-    usage: dict | None
-    model: str | None
-    tool_calls: list | None = None
-    raw: Any = None
-
-
-@dataclass
-class LLMStreamChunk:
-    """A single chunk received during streaming."""
-
-    content: str = ""
-    reasoning_content: str = ""
-    finish_reason: str | None = None
-    tool_calls: list | None = None
-    usage: dict | None = None
-
-
-# --------------------------------------------------
-# Exceptions
-# --------------------------------------------------
-
-class LLMError(Exception):
-    """Base exception for LLM-related errors."""
-
-
-class LLMConnectionError(LLMError):
-    """Unable to connect to the inference server."""
-
-
-class LLMServerError(LLMError):
-    """The inference server returned an error."""
-
-    def __init__(self, message: str, status_code: int | None = None):
-        super().__init__(message)
-        self.status_code = status_code
+from .models import LLMResponse, LLMStreamChunk
+from .errors import (
+    LLMError,
+    LLMConnectionError,
+    LLMServerError,
+)
 
 
 # --------------------------------------------------

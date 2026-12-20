@@ -9,6 +9,7 @@ description = "Local multi-agent software engineering assistant"
 requires-python = ">=3.11"
 dependencies = [
     "openai>=1.0.0",
+    "PyYAML>=6.0",
 ]
 
 [tool.setuptools.packages.find]
