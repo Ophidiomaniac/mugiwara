@@ -38,6 +38,7 @@ class PromptLoader:
         "temperature",
         "max_tokens",
         "reasoning_effort",
+        "reasoning_budget_tokens",
     }
 
     VALID_REASONING_EFFORTS = {
@@ -186,6 +187,7 @@ class PromptLoader:
         temperature = data.get("temperature", 0.7)
         max_tokens = data.get("max_tokens", 1024)
         reasoning_effort = data.get("reasoning_effort")
+        reasoning_budget_tokens = data.get("reasoning_budget_tokens")
 
         if (
             isinstance(temperature, bool)
@@ -206,16 +208,29 @@ class PromptLoader:
             )
 
         if reasoning_effort is not None:
-            if reasoning_effort not in self.VALID_REASONING_EFFORTS:
+            if (
+                not isinstance(reasoning_effort, str)
+                or reasoning_effort not in self.VALID_REASONING_EFFORTS
+            ):
                 raise PromptValidationError(
                     "'generation.reasoning_effort' must be one of "
                     f"{sorted(self.VALID_REASONING_EFFORTS)}."
                 )
 
+        if reasoning_budget_tokens is not None and (
+            isinstance(reasoning_budget_tokens, bool)
+            or not isinstance(reasoning_budget_tokens, int)
+            or reasoning_budget_tokens < -1
+        ):
+            raise PromptValidationError(
+                "'generation.reasoning_budget_tokens' must be an integer >= -1."
+            )
+
         return GenerationConfig(
             temperature=float(temperature),
             max_tokens=max_tokens,
             reasoning_effort=reasoning_effort,
+            reasoning_budget_tokens=reasoning_budget_tokens,
         )
 
     def _load_skills(self, data: Any) -> list[str]:

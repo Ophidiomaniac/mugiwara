@@ -9,6 +9,7 @@ class GenerationConfig:
     temperature: float = 0.7
     max_tokens: int = 1024
     reasoning_effort: str | None = None
+    reasoning_budget_tokens: int | None = None
 
 
 @dataclass

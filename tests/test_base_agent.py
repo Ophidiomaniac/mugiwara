@@ -24,7 +24,8 @@ class BaseAgentTests(unittest.TestCase):
             description="Implements code.",
             system_prompt="You are Franky.",
             generation=GenerationConfig(
-                temperature=0.2, max_tokens=4096, reasoning_effort="high"
+                temperature=0.2, max_tokens=4096, reasoning_effort="high",
+                reasoning_budget_tokens=1024,
             ),
         )
         self.llm = Mock(spec=LLMClient)
@@ -50,6 +51,7 @@ class BaseAgentTests(unittest.TestCase):
             temperature=0.2,
             max_tokens=4096,
             reasoning_effort="high",
+            extra_body={"reasoning_budget_tokens": 1024},
         )
         self.assertEqual(
             self.agent.history.get_messages(),
@@ -69,6 +71,19 @@ class BaseAgentTests(unittest.TestCase):
                 {"role": "assistant", "content": "First reply"},
                 {"role": "user", "content": "Follow up"},
             ],
+        )
+
+    def test_reasoning_budget_is_optional_and_zero_is_forwarded(self):
+        self.llm.generate.return_value = make_response()
+        self.config.generation.reasoning_budget_tokens = None
+        self.agent.respond("No budget")
+        self.assertNotIn("extra_body", self.llm.generate.call_args.kwargs)
+
+        self.config.generation.reasoning_budget_tokens = 0
+        self.agent.respond("Zero budget")
+        self.assertEqual(
+            self.llm.generate.call_args.kwargs["extra_body"],
+            {"reasoning_budget_tokens": 0},
         )
 
     def test_failed_generation_preserves_history(self):

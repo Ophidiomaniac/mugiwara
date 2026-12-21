@@ -26,11 +26,17 @@ class BaseAgent:
         messages = self.get_messages()
         messages.append({"role": "user", "content": message})
         generation = self.config.generation
+        extra_options = {}
+        if generation.reasoning_budget_tokens is not None:
+            extra_options["extra_body"] = {
+                "reasoning_budget_tokens": generation.reasoning_budget_tokens
+            }
         response = self.llm_client.generate(
             messages=messages,
             temperature=generation.temperature,
             max_tokens=generation.max_tokens,
             reasoning_effort=generation.reasoning_effort,
+            **extra_options,
         )
 
         if not isinstance(response.content, str):

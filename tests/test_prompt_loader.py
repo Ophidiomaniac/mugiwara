@@ -29,6 +29,7 @@ generation:
   temperature: 0.2
   max_tokens: 4096
   reasoning_effort: high
+  reasoning_budget_tokens: 1024
 skills: [python-debugging, code-review]
 templates:
   implement_task: 'Task {{task}} in {{context}}'
@@ -51,6 +52,7 @@ templates:
         self.assertEqual(agent.generation.temperature, 0.2)
         self.assertEqual(agent.generation.max_tokens, 4096)
         self.assertEqual(agent.generation.reasoning_effort, "high")
+        self.assertEqual(agent.generation.reasoning_budget_tokens, 1024)
         self.assertEqual(agent.skills, ["python-debugging", "code-review"])
         template = self.loader.get_agent_template(agent, "implement_task")
         self.assertEqual(
@@ -106,14 +108,23 @@ templates:
         self.assertEqual(defaults.temperature, 0.7)
         self.assertEqual(defaults.max_tokens, 1024)
         self.assertIsNone(defaults.reasoning_effort)
+        self.assertIsNone(defaults.reasoning_budget_tokens)
         cases = (
             {"temperature": -0.1}, {"temperature": 2.1}, {"temperature": True},
             {"max_tokens": 0}, {"max_tokens": True}, {"max_tokens": 1.5},
             {"reasoning_effort": "extreme"}, {"unknown": 1}, None,
+            {"reasoning_budget_tokens": -2}, {"reasoning_budget_tokens": True},
+            {"reasoning_budget_tokens": 1.5}, {"reasoning_budget_tokens": "1024"},
         )
         for data in cases:
             with self.subTest(data=data), self.assertRaises(PromptValidationError):
                 self.loader._load_generation(data)
+
+    def test_accepts_reasoning_budget_values(self):
+        for budget in (-1, 0, 1024):
+            with self.subTest(budget=budget):
+                generation = self.loader._load_generation({"reasoning_budget_tokens": budget})
+                self.assertEqual(generation.reasoning_budget_tokens, budget)
 
     def test_rejects_invalid_skills_and_templates(self):
         for skills in (["review", "review"], [""], "review"):
