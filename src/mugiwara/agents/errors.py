@@ -22,3 +22,7 @@ class ToolCallError(RuntimeError):
 
 class ToolRoundLimitError(ToolCallError):
     """The agent reached its configured tool-round limit."""
+
+
+class PendingToolRunError(ToolCallError):
+    """A pending tool run must be resumed or discarded explicitly."""
