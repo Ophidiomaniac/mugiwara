@@ -23,6 +23,10 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertIs(self.registry.get("echo"), self.tool)
         self.assertEqual(self.registry.execute("echo", {"text": "hello"}), "hello")
 
+    def test_get_schemas_exports_registered_tools(self):
+        self.assertEqual(self.registry.get_schemas(), [self.tool.to_openai_tool()])
+        self.assertEqual(ToolRegistry().get_schemas(), [])
+
     def test_schema_describes_required_arguments(self):
         schema = self.tool.to_openai_tool()
         self.assertEqual(schema["type"], "function")
@@ -95,6 +99,46 @@ class ReadFileToolTests(unittest.TestCase):
         with self.assertRaises(ToolExecutionError) as caught:
             self.read("../outside.txt")
         self.assertIsInstance(caught.exception.__cause__, PermissionError)
+
+    def test_explicit_directory_allows_its_files(self):
+        external = self.root.parent / "other-project"
+        external.mkdir()
+        (external / "code.py").write_text("print('hi')", encoding="utf-8")
+        self.registry = ToolRegistry()
+        self.registry.register(create_read_file_tool(self.root, allowed_paths=[external]))
+
+        self.assertEqual(self.read(str(external / "code.py")), "print('hi')")
+        self.assertEqual(self.read("../other-project/code.py"), "print('hi')")
+        with self.assertRaises(ToolExecutionError) as caught:
+            self.read(str(self.root.parent / "other-project-extra" / "code.py"))
+        self.assertIsInstance(caught.exception.__cause__, PermissionError)
+
+    def test_explicit_file_does_not_allow_siblings(self):
+        allowed = self.root.parent / "allowed.py"
+        other = self.root.parent / "other.py"
+        allowed.write_text("allowed", encoding="utf-8")
+        other.write_text("private", encoding="utf-8")
+        self.registry = ToolRegistry()
+        self.registry.register(create_read_file_tool(self.root, allowed_paths=[allowed]))
+
+        self.assertEqual(self.read(str(allowed)), "allowed")
+        with self.assertRaises(ToolExecutionError) as caught:
+            self.read(str(other))
+        self.assertIsInstance(caught.exception.__cause__, PermissionError)
+
+    def test_relative_grants_are_resolved_from_workspace(self):
+        folder = self.root / "docs"
+        folder.mkdir()
+        (folder / "notes.txt").write_text("notes", encoding="utf-8")
+        self.registry = ToolRegistry()
+        self.registry.register(create_read_file_tool(self.root, allowed_paths=["docs"]))
+        self.assertEqual(self.read(str(folder / "notes.txt")), "notes")
+
+    def test_grants_must_exist_and_be_a_collection(self):
+        with self.assertRaises(FileNotFoundError):
+            create_read_file_tool(self.root, allowed_paths=["missing"])
+        with self.assertRaises(TypeError):
+            create_read_file_tool(self.root, allowed_paths="somewhere")
 
     def test_rejects_symlink_outside_workspace(self):
         outside = self.root.parent / "outside.txt"

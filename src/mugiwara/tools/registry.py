@@ -20,6 +20,10 @@ class ToolRegistry:
     def list_tools(self) -> list[Tool]:
         return list(self._tools.values())
 
+    def get_schemas(self) -> list[dict]:
+        """Return function schemas for the registered tools."""
+        return [tool.to_openai_tool() for tool in self._tools.values()]
+
     def get(self, name: str) -> Tool:
         try:
             return self._tools[name]

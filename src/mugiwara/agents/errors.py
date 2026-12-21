@@ -14,3 +14,11 @@ class IncompleteResponseError(RuntimeError):
         super().__init__(
             f"LLM returned empty response content (finish_reason={response.finish_reason!r})."
         )
+
+
+class ToolCallError(RuntimeError):
+    """The model returned an invalid or unexpected tool call."""
+
+
+class ToolRoundLimitError(ToolCallError):
+    """The agent reached its configured tool-round limit."""
