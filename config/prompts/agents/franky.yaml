@@ -17,6 +17,7 @@ generation:
   temperature: 0.2
   max_tokens: 4096
   reasoning_effort: high
+  reasoning_budget_tokens: 1024
 
 skills:
   - python-debugging
