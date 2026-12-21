@@ -1,5 +1,6 @@
 from ..llm import LLMClient, LLMResponse
 from ..prompts import AgentPrompt
+from .errors import IncompleteResponseError
 from .history import ConversationHistory
 
 
@@ -41,6 +42,8 @@ class BaseAgent:
 
         if not isinstance(response.content, str):
             raise TypeError("Response content must be a string.")
+        if not response.content.strip():
+            raise IncompleteResponseError(response)
 
         self.history.add_user(message)
         self.history.add_assistant(response.content)

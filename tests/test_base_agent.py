@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from mugiwara.agents import BaseAgent
+from mugiwara.agents import BaseAgent, IncompleteResponseError
 from mugiwara.llm import LLMClient, LLMResponse
 from mugiwara.prompts import AgentPrompt, GenerationConfig
 
@@ -105,6 +105,34 @@ class BaseAgentTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             self.agent.respond("Hi")
         self.assertEqual(self.agent.history.get_messages(), [])
+
+    def test_empty_response_preserves_history_and_exposes_metadata(self):
+        self.llm.generate.return_value = make_response("First reply")
+        self.agent.respond("First")
+        before = self.agent.history.get_messages()
+
+        for content in ("", " \n\t"):
+            with self.subTest(content=content):
+                response = make_response(content)
+                response.finish_reason = "length"
+                response.reasoning_content = "Reasoning only"
+                self.llm.generate.return_value = response
+                with self.assertRaises(IncompleteResponseError) as caught:
+                    self.agent.respond("Retry")
+                self.assertIs(caught.exception.response, response)
+                self.assertEqual(self.agent.history.get_messages(), before)
+
+    def test_partial_text_at_token_limit_is_returned_and_saved(self):
+        response = make_response("Partial answer")
+        response.finish_reason = "length"
+        self.llm.generate.return_value = response
+
+        self.assertIs(self.agent.respond("Question"), response)
+        self.assertEqual(
+            self.agent.history.get_messages(),
+            [{"role": "user", "content": "Question"},
+             {"role": "assistant", "content": "Partial answer"}],
+        )
 
     def test_agents_share_client_but_keep_separate_histories(self):
         other = BaseAgent(config=self.config, llm_client=self.llm)
