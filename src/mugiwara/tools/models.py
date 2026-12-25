@@ -18,6 +18,8 @@ class Tool:
     description: str
     parameters: Mapping[str, type]
     handler: Callable[..., object] = field(repr=False, compare=False)
+    effect: str = "read"
+    preview_handler: Callable[..., str] | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not _NAME.fullmatch(self.name):
@@ -26,6 +28,10 @@ class Tool:
             raise ToolValidationError("Tool description must be a non-empty string.")
         if not callable(self.handler) or not isinstance(self.parameters, Mapping):
             raise ToolValidationError("Tool requires a callable and parameter mapping.")
+        if self.effect not in {"read", "write", "execute"}:
+            raise ToolValidationError("Tool effect must be read, write, or execute.")
+        if self.preview_handler is not None and not callable(self.preview_handler):
+            raise ToolValidationError("Tool preview handler must be callable.")
         parameters = dict(self.parameters)
         for name, value_type in parameters.items():
             if not isinstance(name, str) or not _NAME.fullmatch(name):

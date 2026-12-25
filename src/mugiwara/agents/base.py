@@ -7,6 +7,7 @@ from ..llm import LLMClient, LLMResponse
 from ..prompts import AgentPrompt
 from ..tools import ToolRegistry
 from .errors import (
+    AgentApprovalRequired,
     IncompleteResponseError,
     PendingToolRunError,
     ToolCallError,
@@ -23,6 +24,8 @@ class _PendingToolRun:
     response: LLMResponse
     seen_ids: set[str]
     registry: ToolRegistry
+    approvals: list[dict] | None = None
+    remaining_rounds: int | None = None
 
 
 class BaseAgent:
@@ -53,6 +56,11 @@ class BaseAgent:
     def has_pending_run(self) -> bool:
         return self._pending_run is not None
 
+    @property
+    def pending_approvals(self) -> list[dict]:
+        """Return previews of actions awaiting approval."""
+        return deepcopy(self._pending_run.approvals or []) if self._pending_run else []
+
     def get_messages(self) -> list[dict[str, str]]:
         """Build the system prompt and saved conversation for an LLM request."""
         return [
@@ -71,19 +79,28 @@ class BaseAgent:
         messages.append({"role": "user", "content": message})
         return self._run(message, messages, set(), self.max_tool_rounds)
 
-    def resume(self, *, max_tool_rounds: int | None = None) -> LLMResponse:
+    def resume(
+        self, *, max_tool_rounds: int | None = None, approved: bool | None = None
+    ) -> LLMResponse:
         """Continue a paused run with a fresh round allowance."""
         if self._pending_run is None:
             raise PendingToolRunError("There is no pending tool run to resume.")
-        limit = self.max_tool_rounds if max_tool_rounds is None else max_tool_rounds
-        self._validate_round_limit(limit)
         pending = self._pending_run
+        if pending.approvals and not isinstance(approved, bool):
+            raise PendingToolRunError("This run needs an explicit approved=True or approved=False decision.")
+        if not pending.approvals and approved is not None:
+            raise PendingToolRunError("This run is paused for a round limit, not approval.")
+        limit = max_tool_rounds
+        if limit is None:
+            limit = pending.remaining_rounds if pending.approvals else self.max_tool_rounds
+        self._validate_round_limit(limit)
         if self.tool_registry is not pending.registry:
             raise PendingToolRunError("The tool registry changed while the run was paused.")
         self._pending_run = None
         return self._run(
             pending.message, pending.messages, pending.seen_ids, limit,
-            pending_response=pending.response,
+            pending_response=pending.response, approval=approved,
+            previous_previews=pending.approvals,
         )
 
     def discard_pending_run(self) -> None:
@@ -98,6 +115,8 @@ class BaseAgent:
         round_limit: int,
         *,
         pending_response: LLMResponse | None = None,
+        approval: bool | None = None,
+        previous_previews: list[dict] | None = None,
     ) -> LLMResponse:
         generation = self.config.generation
         extra_options = {}
@@ -139,10 +158,30 @@ class BaseAgent:
                     f"Tool round limit ({round_limit}) reached. Use resume() to continue."
                 )
 
-            calls = self._parse_tool_calls(response.tool_calls, seen_call_ids)
+            next_seen_ids = set(seen_call_ids)
+            calls = self._parse_tool_calls(response.tool_calls, next_seen_ids)
             # Validate the entire batch before executing any of its calls.
+            protected = []
             for call, arguments in calls:
-                self.tool_registry.get(call["function"]["name"]).validate_arguments(arguments)
+                name = call["function"]["name"]
+                self.tool_registry.get(name).validate_arguments(arguments)
+                if self.tool_registry.needs_approval(name):
+                    protected.append((call, arguments))
+            previews = []
+            if protected and approval is not False:
+                for call, arguments in protected:
+                    name = call["function"]["name"]
+                    previews.append({
+                        "call_id": call["id"], "name": name, "arguments": deepcopy(arguments),
+                        "preview": self.tool_registry.preview(name, arguments),
+                    })
+            if protected and (approval is None or (approval is True and previews != previous_previews)):
+                self._pending_run = _PendingToolRun(
+                    message, deepcopy(messages), response, set(seen_call_ids), self.tool_registry,
+                    approvals=previews, remaining_rounds=round_limit - rounds,
+                )
+                raise AgentApprovalRequired(previews)
+            seen_call_ids.update(next_seen_ids)
             assistant_message = {
                 "role": "assistant",
                 "content": response.content or None,
@@ -152,23 +191,36 @@ class BaseAgent:
                 assistant_message["reasoning_content"] = response.reasoning_content
             messages.append(assistant_message)
             for call, arguments in calls:
-                result = self._execute_tool(call, arguments)
+                needs_approval = self.tool_registry.needs_approval(call["function"]["name"])
+                if needs_approval and approval is False:
+                    self.tool_history.record(
+                        call_id=call["id"], name=call["function"]["name"], arguments=arguments,
+                        status="denied", duration_seconds=0, error="User denied this action.",
+                    )
+                    result = {"error": "User denied this action."}
+                else:
+                    result = self._execute_tool(call, arguments, approved=needs_approval and approval is True)
                 try:
                     content = result if isinstance(result, str) else json.dumps(result)
                 except (TypeError, ValueError) as error:
                     raise ToolCallError("Tool result cannot be serialized as JSON.") from error
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
             rounds += 1
+            approval = None
+            previous_previews = None
 
         self.history.add_user(message)
         self.history.add_assistant(response.content)
         return response
 
-    def _execute_tool(self, call: dict, arguments: dict) -> object:
+    def _execute_tool(self, call: dict, arguments: dict, *, approved: bool = False) -> object:
         name = call["function"]["name"]
         started = perf_counter()
         try:
-            result = self.tool_registry.execute(name, arguments)
+            if approved:
+                result = self.tool_registry.execute(name, arguments, approved=True)
+            else:
+                result = self.tool_registry.execute(name, arguments)
         except Exception as error:
             self.tool_history.record(
                 call_id=call["id"], name=name, arguments=arguments, status="error",

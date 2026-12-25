@@ -12,3 +12,11 @@ class ToolNotFoundError(ToolError):
 
 class ToolExecutionError(ToolError):
     """A registered tool could not complete its operation."""
+
+
+class ToolPermissionError(ToolError):
+    """The current tool policy prohibits the operation."""
+
+
+class ToolApprovalRequired(ToolPermissionError):
+    """The operation needs explicit approval before execution."""

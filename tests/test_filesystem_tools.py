@@ -24,7 +24,7 @@ class FilesystemToolsTests(unittest.TestCase):
         (self.root / "src").mkdir()
         self.file = self.root / "src" / "tracker.py"
         self.file.write_bytes(b"def track():\r\n    return 1\r\n")
-        self.registry = ToolRegistry()
+        self.registry = ToolRegistry(mode="authorized")
         self.registry.register(create_list_directory_tool(self.root))
         self.registry.register(create_search_files_tool(self.root))
         self.registry.register(create_edit_file_tool(self.root, writable_paths=["src"]))
@@ -94,7 +94,7 @@ class FilesystemToolsTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.file.stat().st_mode), mode)
 
     def test_edit_requires_explicit_write_grant(self):
-        registry = ToolRegistry()
+        registry = ToolRegistry(mode="authorized")
         registry.register(create_edit_file_tool(self.root))
         with self.assertRaises(ToolExecutionError) as caught:
             registry.execute("edit_file", {"path": "src/tracker.py", "old_text": "1", "new_text": "2"})
@@ -109,7 +109,7 @@ class FilesystemToolsTests(unittest.TestCase):
         self.assertEqual(self.file.read_text(encoding="utf-8"), "aaa")
 
     def test_edit_rejects_oversized_output_and_missing_files(self):
-        registry = ToolRegistry()
+        registry = ToolRegistry(mode="authorized")
         registry.register(create_edit_file_tool(self.root, writable_paths=["src"], max_bytes=32))
         for path, old, new in (("src/tracker.py", "1", "x" * 40), ("src/missing.py", "a", "b")):
             with self.subTest(path=path), self.assertRaises(ToolExecutionError):
@@ -124,7 +124,7 @@ class FilesystemToolsTests(unittest.TestCase):
         other.write_text("old", encoding="utf-8")
         with self.assertRaises(PermissionError):
             create_edit_file_tool(self.root, writable_paths=[external])
-        registry = ToolRegistry()
+        registry = ToolRegistry(mode="authorized")
         registry.register(create_read_file_tool(self.root, allowed_paths=[external]))
         registry.register(create_edit_file_tool(self.root, allowed_paths=[external], writable_paths=[other]))
         self.assertEqual(registry.execute("read_file", {"path": str(other)}), "old")

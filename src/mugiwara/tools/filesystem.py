@@ -2,6 +2,7 @@ import os
 import stat
 import tempfile
 from collections.abc import Iterable
+from difflib import unified_diff
 from pathlib import Path
 
 from .models import Tool
@@ -169,7 +170,7 @@ def create_edit_file_tool(
     _positive_limit(max_bytes, "max_bytes")
     scope = PathScope(workspace_root, allowed_paths=allowed_paths, writable_paths=writable_paths)
 
-    def edit_file(path: str, old_text: str, new_text: str) -> dict:
+    def prepare_edit(path: str, old_text: str, new_text: str) -> tuple[Path, str, str]:
         target = scope.resolve(path, write=True)
         if not old_text:
             raise ValueError("old_text cannot be empty.")
@@ -181,15 +182,27 @@ def create_edit_file_tool(
             raise ValueError("old_text was not found.")
         if original.find(old_text, index + 1) >= 0:
             raise ValueError("old_text must match exactly once.")
-        updated = (original[:index] + new_text + original[index + len(old_text):]).encode("utf-8")
-        if len(updated) > max_bytes:
+        updated = original[:index] + new_text + original[index + len(old_text):]
+        if len(updated.encode("utf-8")) > max_bytes:
             raise ValueError(f"Edited file exceeds the {max_bytes}-byte limit.")
+        return target, original, updated
+
+    def preview_edit(path: str, old_text: str, new_text: str) -> str:
+        target, original, updated = prepare_edit(path, old_text, new_text)
+        label = scope.display(target)
+        return "".join(unified_diff(
+            original.splitlines(keepends=True), updated.splitlines(keepends=True),
+            fromfile=label, tofile=label,
+        ))
+
+    def edit_file(path: str, old_text: str, new_text: str) -> dict:
+        target, _, updated = prepare_edit(path, old_text, new_text)
         mode = stat.S_IMODE(target.stat().st_mode)
         temp_path = None
         try:
             with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as file:
                 temp_path = Path(file.name)
-                file.write(updated)
+                file.write(updated.encode("utf-8"))
             os.chmod(temp_path, mode)
             os.replace(temp_path, target)
         finally:
@@ -202,4 +215,6 @@ def create_edit_file_tool(
         description="Replace one unique exact text occurrence in an explicitly writable UTF-8 file.",
         parameters={"path": str, "old_text": str, "new_text": str},
         handler=edit_file,
+        effect="write",
+        preview_handler=preview_edit,
     )
